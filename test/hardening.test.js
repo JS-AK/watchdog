@@ -327,4 +327,23 @@ describe("hardening: review regressions", () => {
     }
   });
 
+  it("normalizes tiny thresholds and detects a real freeze", async () => {
+    const events = [];
+    watchdog.on("event", event => events.push(event));
+    try {
+      watchdog.start({freezeThresholdMs: 1, heartbeatMs: 100});
+      assert.equal(watchdog.getConfig().freezeThresholdMs, 50);
+      await sleep(200);
+      assert.equal(events.length, 0);
+      busyWait(300);
+      await sleep(100);
+      watchdog.stop();
+      assert.ok(events.some(event => event.event === "freeze_started"));
+      assert.ok(events.some(event => event.event === "freeze_recovered"));
+      assert.ok(events.every(event => event.threshold_ms === 50));
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+    }
+  });
 });

@@ -116,6 +116,8 @@ Conceptual state machine:
 - **Frozen+Heartbeat**: emit periodic `freeze_heartbeat` to native logs (JS bridge skipped).
 - **Recovered**: event loop responds again; emit `freeze_recovered` with duration.
 
+Thresholds below 50 ms normalize to 50 ms in both JS and native entry points.
+The monitor polls every 20 ms and the JS kick timer runs every 10 to 50 ms.
 The event bridge allows one pending stack callback; lifecycle events remain
 enqueueable while additional stack callbacks are skipped. Native logs and stack
 aggregation continue to include those samples.

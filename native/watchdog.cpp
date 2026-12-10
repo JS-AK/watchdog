@@ -105,6 +105,7 @@ bool Watchdog::Start(const Config& config) {
   }
 
   config_ = config;
+  config_.freeze_threshold_ms = std::max(50u, config_.freeze_threshold_ms);
   has_stop_recovery_ = false;
   config_.capture_stack_max_frames =
       ClampStackFrames(config_.capture_stack_max_frames);

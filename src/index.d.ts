@@ -23,7 +23,7 @@ declare namespace watchdog {
   }
 
   export interface WatchdogConfig {
-    /** Event-loop lag threshold that starts a freeze. Default: 1000. */
+    /** Event-loop lag threshold that starts a freeze. Default: 1000. Values 1..49 normalize to 50 ms. */
     freezeThresholdMs?: number;
     /** Interval for native freeze_heartbeat logs while frozen (not emitted to JS). Default: 1000. */
     heartbeatMs?: number;
