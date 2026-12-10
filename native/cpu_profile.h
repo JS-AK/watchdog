@@ -97,6 +97,8 @@ inline std::vector<StackSample> CollectCpuProfileSamples(
     return samples;
   }
 
+  // Cleanup hooks can collect a final profile without an outer HandleScope.
+  v8::HandleScope handle_scope(isolate);
   std::vector<std::string> path;
   WalkProfileNode(isolate, profile->GetTopDownRoot(), path, samples,
                   max_frames);

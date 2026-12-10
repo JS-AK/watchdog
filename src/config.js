@@ -212,7 +212,8 @@ function normalizeConfig(userConfig = {}) {
   }
 
   const normalized = {
-    freezeThresholdMs: config.freezeThresholdMs,
+    // Keep accepted inputs compatible while allowing time for kicks and polling.
+    freezeThresholdMs: Math.max(50, config.freezeThresholdMs),
     heartbeatMs: config.heartbeatMs,
     logTarget: config.logTarget,
     logFile: config.logFile.trim(),

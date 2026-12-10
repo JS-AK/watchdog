@@ -1,5 +1,8 @@
 "use strict";
 
+const { performance } = require("node:perf_hooks");
+const { spawnSync } = require("node:child_process");
+
 const { describe, it, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -226,5 +229,187 @@ describe("hardening: failure modes", () => {
     );
     assert.equal(watchdog.isRunning(), false);
     assert.equal(watchdog.getConfig(), null);
+  });
+});
+
+describe("hardening: review regressions", () => {
+  it("requires a package prebuild even when a local build can load", () => {
+    const root = path.join(__dirname, "..");
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "watchdog-prebuild-"));
+    const scripts = path.join(directory, "scripts");
+    const build = path.join(directory, "build", "Release");
+    const prebuilds = path.join(directory, "prebuilds", `${process.platform}-${process.arch}`);
+    try {
+      for (const folder of [scripts, build, prebuilds]) {
+        fs.mkdirSync(folder, {recursive: true});
+      }
+      fs.copyFileSync(path.join(root, "scripts", "smoke-prebuild.js"), path.join(scripts, "smoke-prebuild.js"));
+      const binary = require("node-gyp-build").resolve(root);
+      fs.copyFileSync(binary, path.join(build, "watchdog.node"));
+      const options = {
+        cwd: directory,
+        encoding: "utf8",
+        timeout: 10000,
+        env: {
+          ...process.env,
+          NODE_PATH: path.dirname(path.dirname(require.resolve("node-gyp-build/package.json"))),
+          PREBUILDS_ONLY: "",
+        },
+      };
+      const run = (...args) => spawnSync(process.execPath, [path.join(scripts, "smoke-prebuild.js"), ...args], options);
+      const local = run();
+      assert.ifError(local.error);
+      assert.equal(local.status, 0, local.stderr);
+      const missing = run("--prebuild-only");
+      assert.ifError(missing.error);
+      assert.notEqual(missing.status, 0);
+      fs.copyFileSync(binary, path.join(prebuilds, `watchdog.abi${process.versions.modules}.node`));
+      const shipped = run("--prebuild-only");
+      assert.ifError(shipped.error);
+      assert.equal(shipped.status, 0, shipped.stderr);
+    } finally {
+      fs.rmSync(directory, {recursive: true, force: true});
+    }
+  });
+
+  it("cleans up an active profiler when the process or worker exits", () => {
+    const workload = `
+      const watchdog = require('./src');
+      watchdog.start({freezeThresholdMs: 100, captureStack: {mode: 'profile'}});
+      const end = Date.now() + 400;
+      while (Date.now() < end) {}
+    `;
+    for (const script of [
+      workload,
+      `const {Worker} = require('node:worker_threads');
+       new Worker(${JSON.stringify(workload)}, {eval: true});`,
+    ]) {
+      const result = spawnSync(process.execPath, ["-e", script], {
+        cwd: path.join(__dirname, ".."),
+        encoding: "utf8",
+        timeout: 10000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+    }
+  });
+
+  it("stops profile mode promptly before and during a freeze", async () => {
+    const events = [];
+    watchdog.on("recovered", event => events.push(event));
+    try {
+      for (const blockMs of [0, 500, 0, 500]) {
+        watchdog.start({
+          freezeThresholdMs: 100,
+          heartbeatMs: 100,
+          captureStack: { mode: "profile" },
+        });
+        busyWait(blockMs);
+        const startedAt = performance.now();
+        watchdog.stop();
+        assert.ok(performance.now() - startedAt < 400, "stop must not wait for an isolate interrupt timeout");
+        await sleep(100);
+      }
+      assert.equal(events.length, 2);
+      for (const event of events) {
+        assert.equal(event.stack_mode, "profile");
+        assert.equal(event.stack_status, "ok");
+        assert.ok(event.stack_samples.length > 0);
+      }
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+    }
+  });
+
+  it("preserves recovered profiles when stop overlaps recovery", async () => {
+    const events = [];
+    watchdog.on("recovered", event => events.push(event));
+    try {
+      for (const delay of [0, 40, 80]) {
+        watchdog.start({
+          freezeThresholdMs: 100,
+          captureStack: { mode: "profile" },
+        });
+        busyWait(500);
+        await sleep(delay);
+        watchdog.stop();
+        await sleep(100);
+      }
+      assert.equal(events.length, 3);
+      for (const event of events) {
+        assert.equal(event.stack_status, "ok");
+        assert.equal(event.stack_mode, "profile");
+        assert.ok(event.stack_samples.length > 0);
+        assert.deepEqual(event.stack, event.stack_samples[0].stack);
+      }
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+    }
+  });
+
+  it("delivers recovery after a burst of stack samples followed by stop", async () => {
+    const events = [];
+    watchdog.on("event", event => events.push(event));
+    try {
+      watchdog.start({freezeThresholdMs: 100, heartbeatMs: 20, captureStack: true});
+      await sleep(50);
+      busyWait(1800);
+      watchdog.stop();
+      await sleep(150);
+      assert.ok(events.some(event => event.event === "freeze_stack"));
+      assert.equal(events.filter(event => event.event === "freeze_started").length, 1);
+      assert.equal(events.filter(event => event.event === "freeze_recovered").length, 1);
+      assert.equal(events.at(-1).event, "freeze_recovered");
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+    }
+  });
+
+  it("closes the log on stop and reopens it after restart", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "watchdog-close-"));
+    const logFile = path.join(directory, "watchdog.log");
+    try {
+      watchdog.start({logTarget: "file", logFile, freezeThresholdMs: 100});
+      busyWait(300);
+      watchdog.stop();
+      fs.renameSync(logFile, logFile + ".old");
+      watchdog.start({logTarget: "file", logFile, freezeThresholdMs: 100});
+      busyWait(300);
+      watchdog.stop();
+      for (const file of [logFile, logFile + ".old"]) {
+        const events = fs.readFileSync(file, "utf8").trim().split("\n").map(JSON.parse);
+        assert.equal(events.at(-1).event, "freeze_recovered");
+      }
+      await sleep(50);
+    } finally {
+      watchdog.stop();
+      // Release a retained handle on older addons before removing test files.
+      watchdog.start({logTarget: "stderr"});
+      watchdog.stop();
+      fs.rmSync(directory, {recursive: true, force: true});
+    }
+  });
+
+  it("normalizes tiny thresholds and detects a real freeze", async () => {
+    const events = [];
+    watchdog.on("event", event => events.push(event));
+    try {
+      watchdog.start({freezeThresholdMs: 1, heartbeatMs: 100});
+      assert.equal(watchdog.getConfig().freezeThresholdMs, 50);
+      await sleep(200);
+      assert.equal(events.length, 0);
+      busyWait(300);
+      await sleep(100);
+      watchdog.stop();
+      assert.ok(events.some(event => event.event === "freeze_started"));
+      assert.ok(events.some(event => event.event === "freeze_recovered"));
+      assert.ok(events.every(event => event.threshold_ms === 50));
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+    }
   });
 });

@@ -19,6 +19,13 @@ describe("config", () => {
     assert.equal(config.logFile, "./x.log");
   });
 
+  it("reports an effective minimum freeze threshold of 50 ms", () => {
+    for (const value of [1, 49, 50, 51, MAX_MS]) {
+      const config = normalizeConfig({ freezeThresholdMs: value });
+      assert.equal(config.freezeThresholdMs, value < 50 ? 50 : value);
+    }
+  });
+
   it("rejects invalid freezeThresholdMs", () => {
     assert.throws(() => normalizeConfig({ freezeThresholdMs: 0 }), RangeError);
     assert.throws(() => normalizeConfig({ freezeThresholdMs: 1.5 }), TypeError);

@@ -62,6 +62,12 @@ Notes on `ts`:
 
 ## Behavioral guarantees
 
+- `freezeThresholdMs` accepts integers from 1 to 3600000. Values below 50
+  normalize to 50 ms to accommodate the kick timer and monitor polling.
+  `getConfig().freezeThresholdMs` and event `threshold_ms` report this effective value.
+- At most one `freeze_stack` callback is pending per event bridge. Additional
+  samples still contribute to native logs and recovered stack aggregation.
+  Stack bursts cannot fill the queue and discard lifecycle events.
 - `start()` is idempotent: returns `false` if already running.
 - `stop()` is idempotent and safe to call when not running.
 - `stop()` during an active freeze closes the episode with `freeze_recovered`.

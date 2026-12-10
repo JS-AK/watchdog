@@ -88,7 +88,7 @@ Native side writes JSON Lines **from the monitor thread**, so freeze logs (inclu
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| `freezeThresholdMs` | `1000` | `1..3600000` |
+| `freezeThresholdMs` | `1000` | `1..3600000`; values below 50 are normalized to 50 ms, also reported by `getConfig()` and events |
 | `heartbeatMs` | `1000` | `1..3600000`; native log cadence while frozen (not bridged to JS) |
 | `logTarget` | `"stderr"` | `"stderr"` \| `"file"` \| `"both"` |
 | `logFile` | `"./watchdog.log"` | used when target is `file`/`both`; `getConfig()` returns the resolved absolute path |

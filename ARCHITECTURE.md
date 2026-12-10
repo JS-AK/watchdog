@@ -96,7 +96,9 @@ writes `freeze_stack` / notifies JS — never logger or N-API from the interrupt
 - Arms V8 `CpuProfiler` when lag ≥ `freezeThresholdMs / 2`; discards if lag
   drops without a freeze; on recover stops and attaches top hit-count paths as
   `stack_samples` with `stack_mode: "profile"` (no live `freeze_stack` events).
-- Start/stop/dispose run only on the isolate thread via `RequestInterrupt`.
+- Start/stop/dispose run only on the isolate thread. The monitor uses
+  `RequestInterrupt`; explicit stop and environment cleanup finish and dispose
+  the profiler directly after joining the monitor.
 - Adds sampling overhead while armed; still experimental / ABI-gated.
 
 Shared:
@@ -113,6 +115,12 @@ Conceptual state machine:
 - **Frozen**: threshold exceeded; emit `freeze_started` once.
 - **Frozen+Heartbeat**: emit periodic `freeze_heartbeat` to native logs (JS bridge skipped).
 - **Recovered**: event loop responds again; emit `freeze_recovered` with duration.
+
+Thresholds below 50 ms normalize to 50 ms in both JS and native entry points.
+The monitor polls every 20 ms and the JS kick timer runs every 10 to 50 ms.
+The event bridge allows one pending stack callback; lifecycle events remain
+enqueueable while additional stack callbacks are skipped. Native logs and stack
+aggregation continue to include those samples.
 
 Suggested inputs:
 

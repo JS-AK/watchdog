@@ -28,6 +28,7 @@ class Logger {
   Logger& operator=(const Logger&) = delete;
 
   void Configure(const LoggerConfig& config);
+  void Close();
   void LogEvent(const Event& event);
 
  private:
