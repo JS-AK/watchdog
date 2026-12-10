@@ -233,6 +233,45 @@ describe("hardening: failure modes", () => {
 });
 
 describe("hardening: review regressions", () => {
+  it("requires a package prebuild even when a local build can load", () => {
+    const root = path.join(__dirname, "..");
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "watchdog-prebuild-"));
+    const scripts = path.join(directory, "scripts");
+    const build = path.join(directory, "build", "Release");
+    const prebuilds = path.join(directory, "prebuilds", `${process.platform}-${process.arch}`);
+    try {
+      for (const folder of [scripts, build, prebuilds]) {
+        fs.mkdirSync(folder, {recursive: true});
+      }
+      fs.copyFileSync(path.join(root, "scripts", "smoke-prebuild.js"), path.join(scripts, "smoke-prebuild.js"));
+      const binary = require("node-gyp-build").resolve(root);
+      fs.copyFileSync(binary, path.join(build, "watchdog.node"));
+      const options = {
+        cwd: directory,
+        encoding: "utf8",
+        timeout: 10000,
+        env: {
+          ...process.env,
+          NODE_PATH: path.dirname(path.dirname(require.resolve("node-gyp-build/package.json"))),
+          PREBUILDS_ONLY: "",
+        },
+      };
+      const run = (...args) => spawnSync(process.execPath, [path.join(scripts, "smoke-prebuild.js"), ...args], options);
+      const local = run();
+      assert.ifError(local.error);
+      assert.equal(local.status, 0, local.stderr);
+      const missing = run("--prebuild-only");
+      assert.ifError(missing.error);
+      assert.notEqual(missing.status, 0);
+      fs.copyFileSync(binary, path.join(prebuilds, `watchdog.abi${process.versions.modules}.node`));
+      const shipped = run("--prebuild-only");
+      assert.ifError(shipped.error);
+      assert.equal(shipped.status, 0, shipped.stderr);
+    } finally {
+      fs.rmSync(directory, {recursive: true, force: true});
+    }
+  });
+
   it("cleans up an active profiler when the process or worker exits", () => {
     const workload = `
       const watchdog = require('./src');

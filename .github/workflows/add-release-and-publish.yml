@@ -85,7 +85,7 @@ jobs:
         run: npm run prebuild
 
       - name: Smoke load prebuild
-        run: npm run smoke:prebuild
+        run: npm run smoke:prebuild -- --prebuild-only
 
       - name: Upload prebuild artifact
         uses: actions/upload-artifact@v7
@@ -133,7 +133,7 @@ jobs:
             -v "$PWD":/src \
             -w /src \
             "node:${{ matrix.node }}-alpine" \
-            sh -c 'apk add --no-cache python3 make g++ git && npm ci && npm run prebuild && npm run smoke:prebuild'
+            sh -c 'apk add --no-cache python3 make g++ git && npm ci && npm run prebuild && npm run smoke:prebuild -- --prebuild-only'
 
       - name: Upload prebuild artifact
         uses: actions/upload-artifact@v7

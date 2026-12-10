@@ -2,12 +2,25 @@
 
 /**
  * Smoke-loads the native addon via node-gyp-build.
- * Resolves ./prebuilds when present (release), otherwise ./build (local/CI rebuild).
+ * Pass --prebuild-only to require a binary from this package's prebuilds.
+ * Otherwise the loader prefers ./build for local/CI rebuild verification.
  */
 const path = require("node:path");
+const prebuildOnly = process.argv.includes("--prebuild-only");
+if (prebuildOnly) {
+  process.env.PREBUILDS_ONLY = "1";
+}
 const load = require("node-gyp-build");
 
-const addon = load(path.join(__dirname, ".."));
+const root = path.join(__dirname, "..");
+const binary = load.resolve(root);
+if (prebuildOnly) {
+  const relative = path.relative(path.join(root, "prebuilds"), binary);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`expected a package prebuild, resolved ${binary}`);
+  }
+}
+const addon = require(binary);
 const required = ["start", "stop", "kick", "isRunning"];
 
 for (const name of required) {
