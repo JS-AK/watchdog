@@ -1,3 +1,12 @@
+## [1.5.1](https://github.com/JS-AK/watchdog/compare/v1.5.0...v1.5.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **config:** normalize freeze thresholds below 50 ms ([7024d61](https://github.com/JS-AK/watchdog/commit/7024d6189089bca7dee28f6f3afc7bb3f84f1c4f))
+* **profile:** preserve samples when stop overlaps recovery ([2861330](https://github.com/JS-AK/watchdog/commit/28613307dceffc4e8af4063657f26fd217556713))
+* **runtime:** clean up watchdog resources and preserve recovery events ([64beff1](https://github.com/JS-AK/watchdog/commit/64beff17fbcb7441776af8f1c5ea1c0e0ec6d7b1))
+
 # [1.5.0](https://github.com/JS-AK/watchdog/compare/v1.4.2...v1.5.0) (2026-07-30)
 
 
