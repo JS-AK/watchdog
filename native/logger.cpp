@@ -100,6 +100,10 @@ std::string EscapeJson(const std::string& input) {
 }  // namespace
 
 Logger::~Logger() {
+  Close();
+}
+
+void Logger::Close() {
   std::lock_guard<std::mutex> lock(mutex_);
   CloseFile();
 }

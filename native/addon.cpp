@@ -13,10 +13,18 @@ namespace {
 struct AddonState {
   std::unique_ptr<jsak::watchdog::Watchdog> watchdog;
   napi_threadsafe_function tsfn = nullptr;
+  std::shared_ptr<std::atomic<bool>> stack_pending;
 };
 
 struct TsfnEvent {
   jsak::watchdog::Event event;
+  std::shared_ptr<std::atomic<bool>> stack_pending;
+
+  ~TsfnEvent() {
+    if (stack_pending) {
+      stack_pending->store(false, std::memory_order_release);
+    }
+  }
 };
 
 AddonState* GetState(napi_env env) {
@@ -188,6 +196,16 @@ void ClearEventBridge(AddonState* state,
   ReleaseTsfn(state, mode);
 }
 
+void CleanupState(void* data) {
+  auto* state = static_cast<AddonState*>(data);
+  // Stop while the isolate and TSFN still exist. Instance finalizers run later.
+  if (state->watchdog) {
+    state->watchdog->SetEventCallback(nullptr);
+    state->watchdog->Stop();
+  }
+  ReleaseTsfn(state, napi_tsfn_abort);
+}
+
 void FinalizeState(napi_env /*env*/, void* data, void* /*hint*/) {
   auto* state = static_cast<AddonState*>(data);
   if (state->watchdog) {
@@ -211,15 +229,21 @@ napi_status EnsureTsfn(napi_env env, AddonState* state, napi_value js_callback) 
   napi_value resource_object;
   napi_create_object(env, &resource_object);
 
-  // Bounded queue: while the event loop is frozen callbacks cannot drain.
-  // Heartbeats are not bridged; this caps started/stack/recovered bursts.
-  constexpr size_t kTsfnMaxQueue = 32;
+  // Bound stack traffic to one pending sample per bridge. Heartbeats are not
+  // bridged. Lifecycle events must remain enqueueable, including during Stop.
+  // Each further episode requires an event-loop kick, allowing JS to drain.
+  state->stack_pending = std::make_shared<std::atomic<bool>>(false);
   const napi_status status = napi_create_threadsafe_function(
-      env, js_callback, resource_object, async_resource_name, kTsfnMaxQueue, 1,
+      env, js_callback, resource_object, async_resource_name, 0, 1,
       nullptr, nullptr, nullptr, CallJs, &state->tsfn);
   if (status != napi_ok) {
     return status;
   }
+
+  // Cleanup hooks run in reverse registration order. Stop the producer before
+  // the newly created TSFN's own cleanup hook tears down its queue.
+  napi_remove_env_cleanup_hook(env, CleanupState, state);
+  napi_add_env_cleanup_hook(env, CleanupState, state);
 
   // Do not keep the event loop alive solely because of the watchdog bridge.
   return napi_unref_threadsafe_function(env, state->tsfn);
@@ -230,7 +254,14 @@ void NativeEmit(AddonState* state, const jsak::watchdog::Event& event) {
     return;
   }
 
-  auto* payload = new TsfnEvent{event};
+  std::shared_ptr<std::atomic<bool>> stack_pending;
+  if (event.type == jsak::watchdog::EventType::FreezeStack) {
+    stack_pending = state->stack_pending;
+    if (stack_pending->exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+  }
+  auto* payload = new TsfnEvent{event, std::move(stack_pending)};
   const napi_status status = napi_call_threadsafe_function(
       state->tsfn, payload, napi_tsfn_nonblocking);
   if (status != napi_ok) {
@@ -471,6 +502,7 @@ napi_value IsRunning(napi_env env, napi_callback_info /*info*/) {
 napi_value Init(napi_env env, napi_value exports) {
   auto* state = new AddonState();
   napi_set_instance_data(env, state, FinalizeState, nullptr);
+  napi_add_env_cleanup_hook(env, CleanupState, state);
 
   napi_property_descriptor props[] = {
       {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default,

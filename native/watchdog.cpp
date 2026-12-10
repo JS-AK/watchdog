@@ -105,6 +105,7 @@ bool Watchdog::Start(const Config& config) {
   }
 
   config_ = config;
+  has_stop_recovery_ = false;
   config_.capture_stack_max_frames =
       ClampStackFrames(config_.capture_stack_max_frames);
   config_.capture_stack_max_samples =
@@ -161,18 +162,34 @@ void Watchdog::Stop() {
     return;
   }
 
-  // Join first so the monitor can still RequestInterrupt for profile stop /
-  // dispose while the gate is open.
+  // Wake profile waits before joining: this isolate thread cannot service
+  // interrupts while Stop() is on its stack. Close the gate for queued work.
+  SignalInterruptActionDone();
+  DisableInterrupts();
   if (monitor_.joinable()) {
     monitor_.join();
   }
 
-  if (IsProfileMode() && interrupt_gate_ && isolate_ != nullptr) {
-    RequestInterruptAction(InterruptAction::ProfileDispose, 0, 0);
-    WaitInterruptAction(500);
+  const uint64_t generation =
+      interrupt_generation_.load(std::memory_order_acquire);
+  if (IsProfileMode() && isolate_ != nullptr) {
+    // Stop already runs on the isolate. Finish the profile directly so the
+    // final recovery includes samples and every profiler is disposed.
+    if (has_stop_recovery_) {
+      OnInterrupt(isolate_, InterruptAction::ProfileStopAttach,
+                  stop_recovery_.freeze_id, generation, 0,
+                  config_.capture_stack_max_frames);
+    }
+    OnInterrupt(isolate_, InterruptAction::ProfileDispose, 0, generation, 0, 0);
   }
 
-  DisableInterrupts();
+  if (has_stop_recovery_) {
+    AttachRecoveredStack(&stop_recovery_, stop_recovery_.freeze_id);
+    Emit(std::move(stop_recovery_));
+    has_stop_recovery_ = false;
+  }
+  active_freeze_id_.store(0, std::memory_order_release);
+  logger_->Close();
 }
 
 bool Watchdog::IsRunning() const {
@@ -215,7 +232,9 @@ bool Watchdog::WaitInterruptAction(uint32_t timeout_ms) {
   std::unique_lock<std::mutex> lock(profile_op_mutex_);
   return profile_op_cv_.wait_for(
       lock, std::chrono::milliseconds(timeout_ms),
-      [this]() { return profile_op_done_; });
+      [this]() {
+        return profile_op_done_ || !running_.load(std::memory_order_acquire);
+      });
 }
 
 void Watchdog::SignalInterruptActionDone() {
@@ -608,6 +627,9 @@ void Watchdog::MonitorLoop() {
       // Flush any stack sample captured just before recovery.
       DrainPendingStackEvent();
       FinalizeProfileForRecovered(freeze_id);
+      if (!running_.load(std::memory_order_acquire)) {
+        break;
+      }
       emit(EventType::FreezeRecovered, now - freeze_began_at_ms);
       frozen = false;
       profile_armed = false;
@@ -623,17 +645,17 @@ void Watchdog::MonitorLoop() {
 
   DrainPendingStackEvent();
 
-  // Close out an in-flight freeze when stop() interrupts the monitor.
+  // Close out an in-flight freeze on the isolate after the monitor joins.
+  // Stop() can then attach the profile without waiting on an interrupt.
   if (frozen) {
-    FinalizeProfileForRecovered(freeze_id);
-    const uint64_t now = NowMs();
-    emit(EventType::FreezeRecovered, now - freeze_began_at_ms);
-    active_freeze_id_.store(0, std::memory_order_release);
-  } else if (IsProfileMode() &&
-             (profile_running_.load(std::memory_order_acquire) ||
-              profile_start_pending_.load(std::memory_order_acquire))) {
-    RequestInterruptAction(InterruptAction::ProfileStopDiscard, 0, 0);
-    WaitInterruptAction(500);
+    stop_recovery_ = Event{};
+    stop_recovery_.type = EventType::FreezeRecovered;
+    stop_recovery_.freeze_id = freeze_id;
+    stop_recovery_.duration_ms = NowMs() - freeze_began_at_ms;
+    stop_recovery_.threshold_ms = config_.freeze_threshold_ms;
+    stop_recovery_.heartbeat_ms = config_.heartbeat_ms;
+    stop_recovery_.sequence = sequence;
+    has_stop_recovery_ = true;
   }
 }
 

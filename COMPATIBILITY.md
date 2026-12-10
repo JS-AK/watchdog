@@ -62,6 +62,9 @@ Notes on `ts`:
 
 ## Behavioral guarantees
 
+- At most one `freeze_stack` callback is pending per event bridge. Additional
+  samples still contribute to native logs and recovered stack aggregation.
+  Stack bursts cannot fill the queue and discard lifecycle events.
 - `start()` is idempotent: returns `false` if already running.
 - `stop()` is idempotent and safe to call when not running.
 - `stop()` during an active freeze closes the episode with `freeze_recovered`.

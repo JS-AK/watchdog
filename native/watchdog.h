@@ -210,6 +210,9 @@ class Watchdog {
   double last_rss_mb_ = 0.0;
   double last_cpu_pct_ = -1.0;
   std::thread monitor_;
+  // Monitor hands the final recovery to Stop(), which runs on the isolate.
+  Event stop_recovery_{};
+  bool has_stop_recovery_ = false;
 
   v8::Isolate* isolate_ = nullptr;
   std::shared_ptr<InterruptGate> interrupt_gate_;
