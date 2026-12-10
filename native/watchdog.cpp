@@ -383,6 +383,12 @@ void Watchdog::ClearStackAggregationLocked() {
 
 void Watchdog::ApplyProfileSamplesLocked(uint64_t freeze_id,
                                          std::vector<StackSample> samples) {
+  // Stop() can finalize again after the recovery interrupt collected this
+  // episode. Preserve that result when the profiler is already stopped.
+  if (samples.empty() && stacked_freeze_id_ == freeze_id &&
+      stacked_status_ == StackStatus::Ok) {
+    return;
+  }
   stacked_freeze_id_ = freeze_id;
   stacked_mode_ = "profile";
   if (samples.empty()) {

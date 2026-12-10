@@ -322,6 +322,33 @@ describe("hardening: review regressions", () => {
     }
   });
 
+  it("preserves recovered profiles when stop overlaps recovery", async () => {
+    const events = [];
+    watchdog.on("recovered", event => events.push(event));
+    try {
+      for (const delay of [0, 40, 80]) {
+        watchdog.start({
+          freezeThresholdMs: 100,
+          captureStack: { mode: "profile" },
+        });
+        busyWait(500);
+        await sleep(delay);
+        watchdog.stop();
+        await sleep(100);
+      }
+      assert.equal(events.length, 3);
+      for (const event of events) {
+        assert.equal(event.stack_status, "ok");
+        assert.equal(event.stack_mode, "profile");
+        assert.ok(event.stack_samples.length > 0);
+        assert.deepEqual(event.stack, event.stack_samples[0].stack);
+      }
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+    }
+  });
+
   it("delivers recovery after a burst of stack samples followed by stop", async () => {
     const events = [];
     watchdog.on("event", event => events.push(event));
