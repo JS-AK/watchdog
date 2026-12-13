@@ -75,7 +75,7 @@ Native side writes JSON Lines **from the monitor thread**, so freeze logs (inclu
 | Method | Description |
 | --- | --- |
 | `start(config?)` | Start monitoring. Returns `false` if already running. |
-| `stop()` | Stop monitoring (idempotent). |
+| `stop()` | Stop monitoring (idempotent). Existing listeners can still receive queued events. Listeners added after stop only receive events from subsequent runs. |
 | `isRunning()` | Whether the native monitor thread is active. |
 | `getConfig()` | Active config (`logFile` absolute), or `null` when stopped. |
 | `on(event, listener)` | Subscribe (`freeze`, `recovered`, `event`). |

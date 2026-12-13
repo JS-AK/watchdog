@@ -368,6 +368,40 @@ describe("hardening: review regressions", () => {
     }
   });
 
+  it("isolates queued events across restarts and preserves source bytes", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "watchdog-runs-"));
+    const logFile = path.join(directory, "events.log");
+    const config = { logTarget: "file", logFile, freezeThresholdMs: 100 };
+    const first = "first\0run";
+    const all = [];
+    const next = [];
+    const once = [];
+    try {
+      watchdog.on("recovered", event => all.push(event.source));
+      watchdog.start({ ...config, source: first });
+      busyWait(320);
+      watchdog.stop();
+      watchdog.on("event", event => next.push(event.source));
+      watchdog.start({ ...config, source: "second" });
+      watchdog.once("recovered", event => once.push(event.source));
+      await sleep(150);
+      assert.deepEqual(next, []);
+      assert.deepEqual(once, []);
+      assert.deepEqual(all, [first]);
+      assert.equal(JSON.parse(fs.readFileSync(logFile, "utf8").split("\n")[0]).source, first);
+      busyWait(320);
+      watchdog.stop();
+      await sleep(150);
+      assert.deepEqual(all, [first, "second"]);
+      assert.deepEqual(next, ["second", "second"]);
+      assert.deepEqual(once, ["second"]);
+    } finally {
+      watchdog.stop();
+      watchdog.removeAllListeners();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("closes the log on stop and reopens it after restart", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "watchdog-close-"));
     const logFile = path.join(directory, "watchdog.log");

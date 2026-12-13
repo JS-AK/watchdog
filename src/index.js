@@ -12,6 +12,7 @@ const bus = new EventEmitter();
 
 let tickTimer = null;
 let activeConfig = null;
+let generation = 0;
 
 function enrich(nativeEvent) {
   const payload = {
@@ -48,11 +49,11 @@ function enrich(nativeEvent) {
   return payload;
 }
 
-function onNativeEvent(nativeEvent) {
+function onNativeEvent(run, nativeEvent) {
   const payload = enrich(nativeEvent);
   const channel = nativeEvent.channel || "freeze";
-  bus.emit(channel, payload);
-  bus.emit("event", payload);
+  bus.emit(channel, payload, run);
+  bus.emit("event", payload, run);
 }
 
 function assertEventName(event) {
@@ -102,7 +103,7 @@ function start(userConfig = {}) {
     nativeConfig.source = config.source;
   }
 
-  const started = addon.start(nativeConfig, onNativeEvent);
+  const started = addon.start(nativeConfig, onNativeEvent.bind(null, generation));
 
   if (!started) {
     return false;
@@ -132,6 +133,9 @@ function stop() {
     tickTimer = null;
   }
   addon.stop();
+  if (activeConfig) {
+    generation += 1;
+  }
   activeConfig = null;
 }
 
@@ -143,18 +147,33 @@ function getConfig() {
   return activeConfig;
 }
 
-function on(event, listener) {
+function subscribe(event, listener, single) {
   assertEventName(event);
   assertListener(listener);
-  bus.on(event, listener);
+  // stop() releases the native queue asynchronously. Older events may still
+  // reach existing listeners, but must never consume a newer once() listener.
+  const firstRun = generation;
+  let fired = false;
+  function deliver(payload, run = generation) {
+    if (run < firstRun || fired) return;
+    if (single) {
+      fired = true;
+      bus.off(event, deliver);
+    }
+    listener.call(bus, payload);
+  }
+  // EventEmitter.off(event, original) also matches wrapper.listener.
+  deliver.listener = listener;
+  bus.on(event, deliver);
   return api;
 }
 
+function on(event, listener) {
+  return subscribe(event, listener, false);
+}
+
 function once(event, listener) {
-  assertEventName(event);
-  assertListener(listener);
-  bus.once(event, listener);
-  return api;
+  return subscribe(event, listener, true);
 }
 
 function off(event, listener) {

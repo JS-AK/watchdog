@@ -77,7 +77,7 @@ void CallJs(napi_env env, napi_value js_callback, void* /*context*/,
 
   if (!event.source.empty()) {
     napi_value source;
-    napi_create_string_utf8(env, event.source.c_str(), NAPI_AUTO_LENGTH,
+    napi_create_string_utf8(env, event.source.data(), event.source.size(),
                             &source);
     napi_set_named_property(env, object, "source", source);
   }
