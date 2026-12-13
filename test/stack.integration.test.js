@@ -1,6 +1,7 @@
 "use strict";
 
 const { describe, it, before, after } = require("node:test");
+const { spawnSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -235,6 +236,33 @@ describe("captureStack interrupt", () => {
       );
     }
   });
+
+  it("reports a later dominant stack with maxSamples set to one", async () => {
+    function dominant() {
+      const end = Date.now() + 1000;
+      while (Date.now() < end) {}
+    }
+    const events = [];
+    const collect = event => events.push(event);
+    watchdog.on("recovered", collect);
+    try {
+      watchdog.start({
+        freezeThresholdMs: 100, heartbeatMs: 60, logTarget: "file", logFile,
+        captureStack: { maxSamples: 1, maxFrames: 1 },
+      });
+      busyWait(240);
+      dominant();
+      watchdog.stop();
+      await sleep(200);
+      const samples = events[0].stack_samples;
+      assert.equal(samples.length, 1);
+      assert.match(samples[0].stack[0], /dominant/);
+      assert.ok(samples[0].count > 1);
+    } finally {
+      watchdog.off("recovered", collect);
+      watchdog.stop();
+    }
+  });
 });
 
 describe("captureStack profile", () => {
@@ -321,5 +349,21 @@ describe("captureStack profile", () => {
     assert.equal(recoveredLine.stack_mode, "profile");
     assert.equal(recoveredLine.stack_status, "ok");
     assert.ok(Array.isArray(recoveredLine.stack_samples));
+  });
+
+  it("merges identical profile leaves before limiting hot paths", () => {
+    // Disable inlining so both parents retain separate V8 profile nodes.
+    const result = spawnSync(process.execPath, ["--jitless", "-e", [
+      'const w = require("./src");',
+      'function leaf() { const end = Date.now() + 15; while (Date.now() < end) {} }',
+      'function a() { leaf(); } function b() { leaf(); }',
+      'w.on("recovered", e => console.log(JSON.stringify(e.stack_samples)));',
+      'w.start({freezeThresholdMs: 100, captureStack: {mode: "profile", maxFrames: 1, maxSamples: 8}});',
+      'for (let i = 0; i < 30; i++) { a(); b(); }',
+      'w.stop(); setTimeout(() => {}, 150);',
+    ].join("\n")], { cwd: path.join(__dirname, ".."), encoding: "utf8", timeout: 10000 });
+    assert.equal(result.status, 0, result.stderr);
+    const samples = JSON.parse(result.stdout);
+    assert.equal(samples.filter(s => s.stack[0].includes("at leaf ")).length, 1);
   });
 });
