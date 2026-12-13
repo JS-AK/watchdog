@@ -77,7 +77,7 @@ void CallJs(napi_env env, napi_value js_callback, void* /*context*/,
 
   if (!event.source.empty()) {
     napi_value source;
-    napi_create_string_utf8(env, event.source.c_str(), NAPI_AUTO_LENGTH,
+    napi_create_string_utf8(env, event.source.data(), event.source.size(),
                             &source);
     napi_set_named_property(env, object, "source", source);
   }
@@ -430,6 +430,10 @@ napi_value Start(napi_env env, napi_callback_info info) {
   jsak::watchdog::Config config;
   if (argc >= 1) {
     ReadConfig(env, argv[0], &config);
+    if (config.log_file.find('\0') != std::string::npos) {
+      napi_throw_type_error(env, nullptr, "logFile must not contain a null byte");
+      return nullptr;
+    }
   }
 
   if (argc >= 2) {

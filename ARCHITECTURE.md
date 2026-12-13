@@ -84,9 +84,10 @@ and only stashes frames (+ queues a pending event). The monitor thread then
 writes `freeze_stack` / notifies JS — never logger or N-API from the interrupt.
 
 - Default sampling: on `freeze_started` and each `freeze_heartbeat` (`on: "both"`).
-- Unique stack shapes are aggregated per freeze (capped by `maxSamples`); on
-  `freeze_recovered`, `stack` is the most frequent sample and `stack_samples`
-  lists `{ count, stack }` sorted by count descending.
+- Each freeze tracks up to 32 distinct interrupt stacks. When full, a new
+  stack replaces a least frequent candidate and starts at one hit. Counts
+  for evicted stacks are lost. On recovery, `stack_samples` contains the top
+  `maxSamples` candidates by count and `stack` holds the highest ranked one.
 - A single interrupt sample is not reliable attribution under many concurrent
   async handlers (often only `processTicksAndRejections`); the sample line is
   the safepoint after native work, not always the hottest statement.
@@ -96,6 +97,8 @@ writes `freeze_stack` / notifies JS — never logger or N-API from the interrupt
 - Arms V8 `CpuProfiler` when lag ≥ `freezeThresholdMs / 2`; discards if lag
   drops without a freeze; on recover stops and attaches top hit-count paths as
   `stack_samples` with `stack_mode: "profile"` (no live `freeze_stack` events).
+- Paths that match after truncation to `maxFrames` share a hit count before
+  ranking and applying `maxSamples`.
 - Start/stop/dispose run only on the isolate thread. The monitor uses
   `RequestInterrupt`; explicit stop and environment cleanup finish and dispose
   the profiler directly after joining the monitor.

@@ -416,10 +416,15 @@ void Watchdog::RecordStackSampleLocked(
     }
   }
 
-  const uint32_t max_samples =
-      ClampStackSamples(config_.capture_stack_max_samples);
-  if (stacked_samples_.size() >= static_cast<size_t>(max_samples)) {
-    // Cap unique keys: keep counting known stacks, ignore new shapes.
+  // Keep a bounded candidate pool independent of the output limit. Leave
+  // room for late hot stacks without crediting them with another stack's hits.
+  if (stacked_samples_.size() >= kMaxStackSamples) {
+    auto coldest = std::min_element(
+        stacked_samples_.begin(), stacked_samples_.end(),
+        [](const StackSample& a, const StackSample& b) {
+          return a.count < b.count;
+        });
+    *coldest = StackSample{1, frames};
     return;
   }
 
@@ -483,6 +488,9 @@ void Watchdog::AttachRecoveredStack(Event* event, uint64_t freeze_id) {
           return a.count > b.count;
         });
 
+    if (samples.size() > config_.capture_stack_max_samples) {
+      samples.resize(config_.capture_stack_max_samples);
+    }
     event->stack_status = StackStatus::Ok;
     event->stack = samples.front().stack;
     event->stack_samples = std::move(samples);

@@ -188,7 +188,7 @@ class Watchdog {
   // Publishes a freeze_stack queued by the V8 interrupt (monitor thread only).
   void DrainPendingStackEvent();
   // Insert/increment a unique stack sample for the active freeze (caller holds
-  // stack_mutex_). Caps unique entries at capture_stack_max_samples.
+  // stack_mutex_). Only the top capture_stack_max_samples are returned.
   void RecordStackSampleLocked(uint64_t freeze_id,
                                const std::vector<std::string>& frames);
   void ClearStackAggregationLocked();

@@ -75,7 +75,7 @@ Native side writes JSON Lines **from the monitor thread**, so freeze logs (inclu
 | Method | Description |
 | --- | --- |
 | `start(config?)` | Start monitoring. Returns `false` if already running. |
-| `stop()` | Stop monitoring (idempotent). |
+| `stop()` | Stop monitoring (idempotent). Existing listeners can still receive queued events. Listeners added after stop only receive events from subsequent runs. |
 | `isRunning()` | Whether the native monitor thread is active. |
 | `getConfig()` | Active config (`logFile` absolute), or `null` when stopped. |
 | `on(event, listener)` | Subscribe (`freeze`, `recovered`, `event`). |
@@ -91,7 +91,7 @@ Native side writes JSON Lines **from the monitor thread**, so freeze logs (inclu
 | `freezeThresholdMs` | `1000` | `1..3600000`; values below 50 are normalized to 50 ms, also reported by `getConfig()` and events |
 | `heartbeatMs` | `1000` | `1..3600000`; native log cadence while frozen (not bridged to JS) |
 | `logTarget` | `"stderr"` | `"stderr"` \| `"file"` \| `"both"` |
-| `logFile` | `"./watchdog.log"` | used when target is `file`/`both`; `getConfig()` returns the resolved absolute path |
+| `logFile` | `"./watchdog.log"` | File path for `file` or `both`. Null bytes are invalid. `getConfig()` returns the absolute path. |
 | `logMaxBytes` | `10485760` (10 MiB) | soft size cap for the active log file; on overflow rename to `<logFile>.1` (one backup) and reopen; `0` disables; `0..1073741824` |
 | `source` | omit | optional app/service label (max 256 chars); included on native JSON Lines and JS events when set. Library identity is always `lib: "js-ak/watchdog"` |
 | `captureStack` | `false` | opt-in JS stack capture (unstable). `true` or `{ mode, on, maxFrames, maxSamples }` — see below |

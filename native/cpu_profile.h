@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,10 +53,12 @@ inline std::string FormatProfileFrame(v8::Isolate* isolate,
   return out;
 }
 
+using ProfileHits = std::map<std::vector<std::string>, uint32_t>;
+
 inline void WalkProfileNode(v8::Isolate* isolate,
                             const v8::CpuProfileNode* node,
                             std::vector<std::string>& path,
-                            std::vector<StackSample>& samples,
+                            ProfileHits& counts,
                             int max_frames) {
   if (node == nullptr) {
     return;
@@ -66,22 +69,18 @@ inline void WalkProfileNode(v8::Isolate* isolate,
   const unsigned hits = node->GetHitCount();
   if (hits > 0 && path.size() > 1) {
     // Skip pure root-only hits; keep paths with real frames.
-    StackSample sample;
-    sample.count = hits;
     // Leaf-first order to match interrupt / Error.stack style.
     const size_t n = path.size();
     const size_t take =
         max_frames > 0 ? std::min(n, static_cast<size_t>(max_frames)) : n;
-    sample.stack.reserve(take);
-    for (size_t i = 0; i < take; i += 1) {
-      sample.stack.push_back(path[n - 1 - i]);
-    }
-    samples.push_back(std::move(sample));
+    // Different callers may have the same visible path after truncation.
+    std::vector<std::string> frames(path.rbegin(), path.rbegin() + take);
+    counts[std::move(frames)] += hits;
   }
 
   const int children = node->GetChildrenCount();
   for (int i = 0; i < children; i += 1) {
-    WalkProfileNode(isolate, node->GetChild(i), path, samples, max_frames);
+    WalkProfileNode(isolate, node->GetChild(i), path, counts, max_frames);
   }
 
   path.pop_back();
@@ -100,9 +99,15 @@ inline std::vector<StackSample> CollectCpuProfileSamples(
   // Cleanup hooks can collect a final profile without an outer HandleScope.
   v8::HandleScope handle_scope(isolate);
   std::vector<std::string> path;
-  WalkProfileNode(isolate, profile->GetTopDownRoot(), path, samples,
+  ProfileHits counts;
+  WalkProfileNode(isolate, profile->GetTopDownRoot(), path, counts,
                   max_frames);
 
+  samples.reserve(counts.size());
+  while (!counts.empty()) {
+    auto entry = counts.extract(counts.begin());
+    samples.push_back({entry.mapped(), std::move(entry.key())});
+  }
   std::stable_sort(samples.begin(), samples.end(),
                    [](const StackSample& a, const StackSample& b) {
                      return a.count > b.count;
