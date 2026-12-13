@@ -19,6 +19,13 @@ describe("config", () => {
     assert.equal(config.logFile, "./x.log");
   });
 
+  it("rejects embedded null bytes before opening a log", () => {
+    const config = { logFile: "sample\0.log", logTarget: "file", logMaxBytes: 1 };
+    assert.throws(() => normalizeConfig(config), /logFile.*null byte/);
+    assert.throws(() => watchdog._addon.start(config), /logFile.*null byte/);
+    assert.equal(watchdog.isRunning(), false);
+  });
+
   it("reports an effective minimum freeze threshold of 50 ms", () => {
     for (const value of [1, 49, 50, 51, MAX_MS]) {
       const config = normalizeConfig({ freezeThresholdMs: value });

@@ -179,6 +179,10 @@ function normalizeConfig(userConfig = {}) {
     );
   }
 
+  if (config.logFile.includes("\0")) {
+    throw new TypeError("logFile must not contain a null byte");
+  }
+
   if (typeof config.logMaxBytes !== "number" || !Number.isInteger(config.logMaxBytes)) {
     throw new TypeError(
       `logMaxBytes must be an integer, got ${describeValue(config.logMaxBytes)}`,

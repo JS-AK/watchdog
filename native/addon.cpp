@@ -430,6 +430,10 @@ napi_value Start(napi_env env, napi_callback_info info) {
   jsak::watchdog::Config config;
   if (argc >= 1) {
     ReadConfig(env, argv[0], &config);
+    if (config.log_file.find('\0') != std::string::npos) {
+      napi_throw_type_error(env, nullptr, "logFile must not contain a null byte");
+      return nullptr;
+    }
   }
 
   if (argc >= 2) {
