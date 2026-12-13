@@ -1,3 +1,12 @@
+## [1.5.2](https://github.com/JS-AK/watchdog/compare/v1.5.1...v1.5.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **events:** isolate queued callbacks across restarts and preserve source bytes ([5a5069b](https://github.com/JS-AK/watchdog/commit/5a5069bb0190e20cb484833dce94bcbbe527b865))
+* **logging:** reject null bytes in log paths before rotation ([8141210](https://github.com/JS-AK/watchdog/commit/81412102c7273192c955d9af7e9781e8f789aead))
+* **stack:** rank later interrupt samples and merge truncated profile paths ([96da355](https://github.com/JS-AK/watchdog/commit/96da3550cd56966ca5b746d91926941e816d5688))
+
 ## [1.5.1](https://github.com/JS-AK/watchdog/compare/v1.5.0...v1.5.1) (2026-12-10)
 
 
