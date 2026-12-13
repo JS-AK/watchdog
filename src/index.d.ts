@@ -29,7 +29,7 @@ declare namespace watchdog {
     heartbeatMs?: number;
     /** Where native JSON Lines are written. Default: "stderr". */
     logTarget?: "stderr" | "file" | "both";
-    /** Log file path when logTarget is "file" or "both". */
+    /** Log file path when logTarget is "file" or "both". Null bytes are invalid. */
     logFile?: string;
     /**
      * Soft size cap (bytes) for the active log file. Default: 10 MiB.
@@ -64,8 +64,8 @@ declare namespace watchdog {
 
   export interface StackSample {
     /**
-     * Interrupt: how many samples matched this stack.
-     * Profile: V8 CpuProfileNode hit count for this path.
+     * Interrupt: matching samples since this stack entered the candidate pool.
+     * Profile: sum of V8 hit counts for the same visible path.
      */
     count: number;
     /** Captured JS frames (`at ...`). */
@@ -139,6 +139,7 @@ declare namespace watchdog {
       captureStack: false;
     }>;
     start(config?: WatchdogConfig): boolean;
+    /** Queued events can still reach listeners registered before stop(). */
     stop(): void;
     isRunning(): boolean;
     /** Active config while running (`logFile` absolute), otherwise null. */
